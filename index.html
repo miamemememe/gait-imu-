@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>長者步態防跌評估工作站</title>
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/app.css" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <style>
+    html, body { height: 100vh; overflow: hidden; }
+    body {
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .app-header { flex: none; margin: 0; padding: 8px 16px; }
+    .brand-text h1 { font-size: 16px; }
+    .brand-text p { display: none; }
+
+    .layout-3col {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 350px minmax(460px, 1.25fr) 310px;
+      gap: 12px;
+      align-items: stretch;
+    }
+    .col {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+      padding-right: 0;
+      gap: 10px;
+    }
+    .card { padding: 11px 13px; }
+    .card-head { margin: 0 0 8px; padding: 0 0 7px; }
+    .card-head h2 { font-size: 13.5px; }
+
+    .lang-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: var(--text-muted); user-select: none; }
+    .lang-toggle span.active { color: var(--primary-deep); }
+    .pill-switch { position: relative; display: inline-block; width: 42px; height: 22px; cursor: pointer; }
+    .pill-switch input { opacity: 0; width: 0; height: 0; }
+    .pill-slider { position: absolute; inset: 0; background: var(--primary); border-radius: 999px; transition: 0.2s; }
+    .pill-slider::before {
+      content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px;
+      background: #fff; border-radius: 50%; transition: 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .pill-switch input:checked + .pill-slider { background: var(--accent); }
+    .pill-switch input:checked + .pill-slider::before { transform: translateX(20px); }
+
+    .chart-top { flex: 1.15; min-height: 0; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+    .chart-wave { flex: 0.95; min-height: 0; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+    .ai-compact-card { flex: none; display: flex; flex-direction: column; gap: 7px; }
+    .ai-short-text {
+      font-size: 12px; color: var(--text-soft); background: var(--bg-soft);
+      padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .stage-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .stage-wrap {
+      flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+      background: var(--bg-soft); border-radius: var(--radius-md); overflow: hidden;
+      border: 1px solid var(--border); position: relative;
+    }
+    .stage-wrap canvas {
+      max-width: 100%; max-height: 100%; width: auto; height: auto;
+      border: none; border-radius: 0;
+    }
+    .toolbar { margin-top: 8px; padding-top: 8px; gap: 6px; }
+    .toolbar .btn { padding: 6px 10px; font-size: 12px; }
+
+    .steps-card { flex: none; }
+    .metrics-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .steps-list, .elderly-cards { display: flex; flex-direction: column; gap: 6px; flex: 1; justify-content: space-between; }
+    .step-item {
+      position: relative; padding: 7px 10px; border-radius: 10px;
+      border: 2px solid var(--border); background: var(--bg-soft); transition: 0.2s;
+    }
+    .step-item.step-active { border-color: var(--accent); background: #FFF7ED; }
+    .step-item.step-done { border-color: var(--ok); background: #ECFDF5; }
+    .step-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .step-title { font-size: 13.5px; font-weight: 800; color: var(--text); }
+
+    .e-card {
+      position: relative; padding: 7px 10px; border-radius: 10px;
+      border: 1px solid var(--border); background: #fff;
+    }
+    .e-card-top { display: flex; justify-content: space-between; align-items: center; }
+    .e-card-label { font-size: 11.5px; font-weight: 700; color: var(--text-muted); }
+    .e-card-val { font-size: 15px; font-weight: 900; color: var(--primary-deep); margin-top: 2px; }
+    .e-card-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .info-btn {
+      width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--primary);
+      background: var(--primary-soft); color: var(--primary-deep); font-size: 11px; font-weight: 900;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; padding: 0;
+    }
+    .info-btn:hover { background: var(--primary); color: #fff; }
+    .info-pop {
+      display: none; position: absolute; right: 8px; top: 30px; z-index: 40; width: 250px;
+      padding: 8px 10px; border-radius: 8px; background: #FFFBEB; border: 1.5px solid #F59E0B;
+      color: #78350F; font-size: 12px; line-height: 1.5; box-shadow: 0 8px 20px rgba(0,0,0,0.14);
+    }
+    .info-pop.show { display: block; }
+
+    .traffic-light {
+      padding: 8px 10px; border-radius: 10px; font-size: 13.5px; font-weight: 900;
+      text-align: center; border: 2px solid var(--border);
+    }
+    .light-idle { background: var(--bg-soft); color: var(--primary-deep); }
+    .light-green { background: #ECFDF5; border-color: var(--ok); color: #065F46; }
+    .light-warn { background: #FFFBEB; border-color: var(--warn); color: #92400E; }
+    .light-red { background: #FEF2F2; border-color: var(--danger); color: #991B1B; }
+
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 100;
+      background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(2px);
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-dialog {
+      background: #fff; border-radius: 16px; border: 1px solid var(--border);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+      width: 100%; max-width: 680px; max-height: 88vh;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-dialog.modal-sm { max-width: 440px; }
+    .modal-dialog.modal-xl { max-width: 1060px; }
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--bg-soft);
+    }
+    .modal-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--primary-deep); }
+    .modal-close {
+      width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border);
+      background: #fff; font-size: 16px; font-weight: 800; cursor: pointer; color: var(--text-soft);
+    }
+    .modal-dialog.modal-ai { max-width: 980px; height: min(84vh, 720px); }
+    .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+    .modal-body > * { flex-shrink: 0; }
+
+    .ai-modal-grid {
+      flex: 1; min-height: 0; display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 14px; overflow: hidden;
+    }
+    .ai-report-col {
+      min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px;
+    }
+    .ai-report-col > * { flex-shrink: 0; }
+    .ai-chat-col {
+      min-height: 0; display: flex; flex-direction: column; gap: 8px;
+      border-left: 1px solid var(--border); padding-left: 14px;
+    }
+    .ai-chat-col > * { flex-shrink: 0; }
+
+    .import-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; border-radius: 10px;
+      background: var(--primary-soft); border: 1px solid var(--border);
+    }
+
+    .chat-box {
+      flex: 1; min-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
+      padding: 10px; background: var(--bg-soft); border-radius: 10px; border: 1px solid var(--border);
+    }
+
+    @media (max-width: 860px) {
+      .modal-dialog.modal-ai { height: auto; max-height: 90vh; }
+      .ai-modal-grid { display: flex; flex-direction: column; overflow-y: auto; }
+      .ai-report-col { overflow: visible; padding-right: 0; }
+      .ai-chat-col { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 10px; }
+      .chat-box { flex: none; height: 210px; min-height: 210px; }
+    }
+    .chat-msg { padding: 8px 11px; border-radius: 9px; font-size: 13px; line-height: 1.5; max-width: 90%; }
+    .chat-user { align-self: flex-end; background: var(--primary); color: #fff; font-weight: 600; }
+    .chat-ai { align-self: flex-start; background: #fff; border: 1px solid var(--border); color: var(--text); }
+    .chat-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .chat-bar input { flex: 1; min-width: 160px; padding: 8px 12px; font-size: 13px; }
+
+    @media (max-width: 1180px) {
+      html, body { height: auto; overflow: auto; }
+      .layout-3col { grid-template-columns: 1fr; }
+      .col { height: auto; overflow: visible; }
+      .chart-top { height: 220px; }
+      .chart-wave { height: 180px; }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-text">
+        <h1>長者步態防跌評估工作站</h1>
+      </div>
+    </div>
+    <div class="brand-badges" style="align-items:center; gap:14px;">
+      <label class="field">
+        <span>年齡組</span>
+        <select id="ageGroupSelect" style="width:auto;">
+          <option value="youth">青年 (18–49 歲)</option>
+          <option value="middle_elder" selected>中老年 (50–74 歲)</option>
+          <option value="senior">老年 (75 歲及以上)</option>
+        </select>
+      </label>
+      <label class="check" style="font-size:12px; font-weight:700; color:var(--primary-deep);">
+        <input type="checkbox" id="voiceEnableCheck" checked />
+        <span>語音提示</span>
+      </label>
+      <div class="lang-toggle">
+        <span id="langLblHk" class="active">粵語</span>
+        <label class="pill-switch" title="切換粵語 / 普通話">
+          <input type="checkbox" id="langSwitchInput" />
+          <span class="pill-slider"></span>
+        </label>
+        <span id="langLblCn">普通話</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout-3col">
+    <section class="col">
+      <div id="radarChart" class="chart-top"></div>
+      <div id="waveChart" class="chart-wave"></div>
+
+      <article class="card ai-compact-card">
+        <header class="card-head" style="margin-bottom:2px; padding-bottom:5px;">
+          <h2>AI 評估與問答</h2>
+          <span class="card-sub" id="adviceBadge">等待評估…</span>
+        </header>
+        <div id="e_trafficLight" class="traffic-light light-idle">⏳ 等待本輪步態採樣完成…</div>
+        <div id="e_aiShortSummary" class="ai-short-text">完成走動後自動播報並生成詳細分析…</div>
+        <div style="display:flex; gap:8px;">
+          <button id="btnOpenAiModal" class="btn btn-primary" style="flex:1; padding:7px 10px; font-size:12.5px;">💬 展開報告與問答</button>
+          <button id="btnQuickVoice" class="btn btn-accent" style="padding:7px 10px; font-size:12.5px;">🎤 語音提問</button>
+        </div>
+      </article>
+    </section>
+
+    <section class="col">
+      <article class="card stage-card">
+        <header class="card-head">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h2>脫敏步態畫面</h2>
+            <button id="btnOpenPairModal" class="btn btn-accent" style="padding:4px 10px; font-size:12px;">
+              📱 手機配對 · <span id="imuConnBadge" style="font-weight:800;">未連線</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <select id="cameraFacingSelect" style="width:auto;">
+              <option value="user">前置鏡頭</option>
+              <option value="environment">後置鏡頭</option>
+            </select>
+            <select id="avatarModeSelect" style="width:auto;">
+              <option value="stickman" selected>火柴人</option>
+              <option value="capsule">膠囊體模</option>
+              <option value="raw">33 解剖點</option>
+            </select>
+            <select id="modelSelect" style="width:auto;">
+              <option value="full" selected>Full</option>
+              <option value="heavy">Heavy</option>
+              <option value="lite">Lite</option>
+            </select>
+          </div>
+        </header>
+
+        <video id="webcam" autoplay playsinline muted class="hidden-video"></video>
+        <div class="stage-wrap">
+          <canvas id="canvas" width="630" height="380" class="stage"></canvas>
+        </div>
+
+        <div class="toolbar">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <button id="btnStartCam" class="btn btn-ghost">重啟攝像頭</button>
+            <button id="btnSkipOk" class="btn btn-primary">▶ 立即開始校準</button>
+            <button id="btnResetTugTop" class="btn btn-ghost">↻ 重置</button>
+            <button id="btnOpenDetailModal" class="btn btn-accent">📊 詳細面板</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <label class="check">
+              <input type="checkbox" id="okGestureCheck" checked />
+              <span>👌 比 OK 啟動</span>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="showRawVideo" />
+              <span>原畫面</span>
+            </label>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="col">
+      <article class="card steps-card">
+        <header class="card-head">
+          <h2>操作步驟</h2>
+          <span class="card-sub" id="a_tugState">等待入畫…</span>
+        </header>
+
+        <div class="steps-list">
+          <div class="step-item" id="stepCard_1">
+            <div class="step-top">
+              <span class="step-title">1. 手機放褲袋或腰包</span>
+              <button class="info-btn" data-tip="tip_s1">!</button>
+            </div>
+            <div class="info-pop" id="tip_s1">點擊中間「手機配對」掃碼，可選腰部正中（自動）、左褲袋或右褲袋，請勿手持。</div>
+          </div>
+
+          <div class="step-item step-active" id="stepCard_2">
+            <div class="step-top">
+              <span class="step-title">2. 站好並比 👌 OK</span>
+              <button class="info-btn" data-tip="tip_s2">!</button>
+            </div>
+            <div class="info-pop" id="tip_s2">頭頂至雙腳完整入畫後比 OK 保持 0.6 秒；不便比手勢可直接點「立即開始校準」。</div>
+          </div>
+
+          <div class="step-item" id="stepCard_3">
+            <div class="step-top">
+              <span class="step-title">3. 站穩 4 秒 → 走 12 秒</span>
+              <button class="info-btn" data-tip="tip_s3">!</button>
+            </div>
+            <div class="info-pop" id="tip_s3">系統自動去掉準備與減速段，只截取中間最長連續穩態步態；最長 16 秒自動結算並語音播報。</div>
+          </div>
+
+          <div class="step-item" id="stepCard_4">
+            <div class="step-top">
+              <span class="step-title">4. 聽結果並可語音提問</span>
+              <button class="info-btn" data-tip="tip_s4">!</button>
+            </div>
+            <div class="info-pop" id="tip_s4">評估完畢自動語音提示，可在左下角點開 AI 問答講粵語或普通話追問。僅供初篩，不替代醫生診斷。</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card metrics-card">
+        <header class="card-head">
+          <h2>即時核心指標</h2>
+        </header>
+
+        <div class="elderly-cards">
+          <div class="e-card">
+            <div class="e-card-top">
+              <span class="e-card-label">雙腿抬升與屈膝</span>
+              <button class="info-btn" data-tip="tip_m1">!</button>
+            </div>
+            <div class="e-card-val" id="e_legStatus">等待採樣…</div>
+            <div class="e-card-sub" id="e_legSub">左/右膝 --°/--° · 離地角 --°/--°</div>
+            <div class="info-pop" id="tip_m1">識別單側膝關節僵直、拖步或對稱微蹲。系統自動按年齡組常模判斷並結合 AI 審校。</div>
+          </div>
+
+          <div class="e-card">
+            <div class="e-card-top">
+              <span class="e-card-label">左右腳步對稱度</span>
+              <button class="info-btn" data-tip="tip_m2">!</button>
+            </div>
+            <div class="e-card-val" id="e_symStatus">等待採樣…</div>
+            <div class="info-pop" id="tip_m2">衡量左右步伐時間與幅值均勻度（SI），超標提示偏載或單側跛行。</div>
+          </div>
+
+          <div class="e-card">
+            <div class="e-card-top">
+              <span class="e-card-label">身體平衡與單側搖擺</span>
+              <button class="info-btn" data-tip="tip_m3">!</button>
+            </div>
+            <div class="e-card-val" id="e_balStatus">等待採樣…</div>
+            <div class="info-pop" id="tip_m3">監測軀幹與重心峰-峰擺幅（含單側偏傾方向）及手機陀螺儀扭轉代償，反映核心穩定度。</div>
+          </div>
+
+          <div class="e-card">
+            <div class="e-card-top">
+              <span class="e-card-label">走路節奏（步頻）</span>
+              <button class="info-btn" data-tip="tip_m4">!</button>
+            </div>
+            <div class="e-card-val" id="e_cadStatus">-- 步/分</div>
+            <div class="e-card-sub" id="e_imuWearSub">等待手機連線…</div>
+            <div class="info-pop" id="tip_m4">中老年常模約 84–115 步/分；連接褲袋或腰包手機可同步測步頻與骨盆扭轉。</div>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <div id="modalPair" class="modal-backdrop">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3>📱 手機傳感器配對（褲袋 / 腰包）</h3>
+        <button class="modal-close" data-close="modalPair">×</button>
+      </div>
+      <div class="modal-body" style="align-items:center; text-align:center;">
+        <canvas id="wirelessQrCanvas" width="180" height="180"
+          style="border:1px solid var(--border); border-radius:12px; padding:6px; background:#fff;"></canvas>
+        <div style="font-size:13px; color:var(--text-soft); line-height:1.6;">
+          手機與本機連同一 Wi-Fi / 熱點掃碼打開，選擇<b>腰部正中（自動）/ 左褲袋 / 右褲袋</b>貼身固定（請勿手持）。
+        </div>
+        <div style="font-size:13px;">
+          配對號：<b id="roomCodeText" style="color:var(--accent-strong); font-size:15px;">⋯</b>
+        </div>
+        <a id="wirelessUrlLink" href="./imu.html" target="_blank" style="color:var(--primary); font-weight:700; word-break:break-all; font-size:12.5px;">正在產生…</a>
+        <button id="btnNewRoom" class="btn btn-ghost">刷新配對碼</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalAi" class="modal-backdrop">
+    <div class="modal-dialog modal-ai">
+      <div class="modal-head">
+        <h3>💬 AI 步態評估報告與語音問答</h3>
+        <button class="modal-close" data-close="modalAi">×</button>
+      </div>
+      <div class="modal-body ai-modal-grid">
+        <div class="ai-report-col">
+          <div id="clinicalNormBox"
+            style="font-size:12.5px; line-height:1.65; color:var(--text-soft); background:var(--primary-soft); padding:10px 12px; border-radius:10px; border:1px solid var(--border);">
+            開始走動後將即時對照同齡健康常模。
+          </div>
+          <div id="chineseAdviceBox"
+            style="font-size:13px; line-height:1.7; color:var(--text-soft); background:var(--bg-soft); padding:10px 12px; border-radius:10px; border:1px solid var(--border);">
+            完成走動後自動生成本輪分析報告並語音播報。
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button id="btnManualLlm" class="btn btn-ghost" style="font-size:12px; padding:5px 10px;">🔄 重新生成報告</button>
+              <button id="btnTestLlm" class="btn btn-ghost" style="font-size:12px; padding:5px 10px;">🧪 測試 LLM 連通</button>
+            </div>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <label class="check" style="font-size:12px; font-weight:700; color:#B45309;" title="勾選後不發送遠程請求，0 秒即時使用本地臨床規則報告與問答">
+                <input type="checkbox" id="llmLocalOnlyCheck" />
+                <span>⚡ 僅用本地規則</span>
+              </label>
+              <label class="check" style="font-size:12px; font-weight:700; color:var(--primary-deep);">
+                <input type="checkbox" id="chatAutoSpeakCheck" checked />
+                <span>自動朗讀回覆</span>
+              </label>
+            </div>
+          </div>
+          <div id="llmDiagBox" style="display:none; font-size:11.5px; line-height:1.55; padding:8px 10px; border-radius:8px; background:#FFFBEB; border:1px solid #F59E0B; color:#78350F; white-space:pre-line;"></div>
+        </div>
+
+        <div class="ai-chat-col">
+          <div style="font-size:12.5px; font-weight:800; color:var(--primary-deep);">語音與文字追問</div>
+          <div id="chatMessages" class="chat-box">
+            <div class="chat-msg chat-ai">你好！評估完成後可直接用語音或文字追問防跌與康復建議。</div>
+          </div>
+
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-accent btn-quick-q" style="font-size:12px; padding:5px 9px;" data-q="點解會提示唔對稱或者搖擺偏大？">點解唔對稱/搖擺？</button>
+            <button class="btn btn-accent btn-quick-q" style="font-size:12px; padding:5px 9px;" data-q="喺屋企可以做咩簡單防跌練習？">屋企防跌練習？</button>
+            <button class="btn btn-accent btn-quick-q" style="font-size:12px; padding:5px 9px;" data-q="今次結果需唔需要睇物理治療師？">需唔需要睇醫生？</button>
+          </div>
+
+          <div class="chat-bar">
+            <button id="btnVoiceAsk" class="btn btn-primary">🎤 語音提問</button>
+            <input type="text" id="chatInput" placeholder="輸入問題，或點左側按鈕講粵語/普通話…" />
+            <button id="btnChatSend" class="btn btn-primary">發送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalDetail" class="modal-backdrop">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-head">
+        <h3>📊 詳細面板（精細調控 · 視頻導入 · 輪次矯正 · 數據導出）</h3>
+        <button class="modal-close" data-close="modalDetail">×</button>
+      </div>
+      <div class="modal-body">
+        <!-- 精細調控：本地視頻導入分析 -->
+        <div class="import-bar">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input type="file" id="importVideoInput" accept="video/*" style="display:none;" />
+            <button id="btnImportVideo" class="btn btn-primary">📂 導入本地視頻</button>
+            <button id="btnBackToCam" class="btn btn-ghost" disabled>📷 切回實時攝像頭</button>
+            <label class="check" style="font-size:12px; font-weight:700; color:var(--primary-deep);">
+              <input type="checkbox" id="importVideoCalibCheck" />
+              <span>開頭含 4 秒站立校準（直走視頻勿勾）</span>
+            </label>
+          </div>
+          <span id="s_importVideoStatus" style="font-size:12px; font-weight:700; color:var(--primary-deep);">當前模式：實時攝像頭</span>
+        </div>
+
+        <div class="metrics metrics-3">
+          <div class="metric"><span class="metric-label">模型狀態</span><span class="metric-value" id="m_load">載入中…</span></div>
+          <div class="metric"><span class="metric-label">首幀延遲 / 即時幀率</span><span class="metric-value"><span id="m_firstFrame">-- ms</span> · <span id="m_fps">-- FPS</span></span></div>
+          <div class="metric"><span class="metric-label">丟幀率 / 主側可見度</span><span class="metric-value"><span id="m_dropRate">0.0%</span> · <span id="m_visAvg">--</span></span></div>
+          <div class="metric"><span class="metric-label">右膝角(原/濾) / 抖動SD</span><span class="metric-value"><span id="a_kneeAngle">--</span> · <span id="a_jitter">--</span></span></div>
+          <div class="metric"><span class="metric-label">雙膝 ROM / SI 與搖擺</span><span class="metric-value"><span id="a_rom">--</span> · <span id="a_si">--</span></span></div>
+          <div class="metric"><span class="metric-label">手機 IMU 狀態</span><span class="metric-value" style="font-size:12.5px;"><span id="s_imuInterval">未連線</span><br><span id="s_imuJitter">--</span></span></div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button id="btnExportAllRoundsJson" class="btn btn-primary">匯出全部連續數據 (JSON)</button>
+          <button id="btnExportAllRoundsCsv" class="btn btn-accent">匯出全部連續幀 (CSV)</button>
+          <button id="btnExportReport" class="btn btn-ghost">匯出摘要報告 JSON</button>
+          <button id="btnCalcMae" class="btn btn-ghost">量角器 MAE (<span id="m_mae">待測</span>)</button>
+          <input type="number" id="trueAngleInput" value="60" style="width:60px;" title="量角器真實角度" />
+          <button id="btnJitter" class="btn btn-ghost">5秒抖動測試</button>
+          <button id="btnResetDrop" class="btn btn-ghost">重置丟幀</button>
+          <button id="btnMockImu" class="btn btn-ghost">模擬 IMU</button>
+        </div>
+
+        <div class="table-wrap" style="margin-top:0; max-height:240px; overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>輪次</th>
+                <th>穩態時長</th>
+                <th>左/右 ROM</th>
+                <th>SI / 抬足 / 搖擺</th>
+                <th>系統判斷 (算法+LLM)</th>
+                <th>矯正 (真實標籤)</th>
+                <th>連續數據</th>
+              </tr>
+            </thead>
+            <tbody id="algComparisonBody"></tbody>
+          </table>
+        </div>
+
+        <div class="rec-panel" style="margin-top:0; padding-top:10px;">
+          <div class="rec-head">
+            <label class="field">
+              <span>錄製模式</span>
+              <select id="recModeSelect">
+                <option value="both">脫敏姿態 + 手機 IMU</option>
+                <option value="pose_only">僅脫敏姿態</option>
+                <option value="imu_only">僅手機 IMU</option>
+              </select>
+            </label>
+            <span class="rec-status" id="s_recStatus">就緒 · 0.0 秒</span>
+            <div style="display:flex; gap:8px;">
+              <button id="btnToggleRec" class="btn btn-primary">● 開始錄製</button>
+              <button id="btnExportCsv" class="btn btn-accent" disabled>下載錄製 CSV</button>
+              <button id="btnExportSyncJson" class="btn btn-ghost" disabled>下載錄製 JSON</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+
+</html>

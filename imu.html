@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>手機 IMU 步態傳感器</title>
+  <style>
+    :root {
+      --bg: #F0F7FF; --surface: #FFFFFF; --primary: #0284C7; --primary-deep: #0C4A6E;
+      --accent: #F97316; --accent-strong: #EA580C; --ok: #10B981; --danger: #EF4444;
+      --font: "PingFang HK", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; min-height: 100vh; font-family: var(--font); background: var(--bg); color: #0F172A; display: flex; flex-direction: column; padding: 14px; }
+    .status-bar { display: flex; align-items: center; justify-content: space-between; background: var(--surface); padding: 10px 14px; border-radius: 14px; border: 1px solid #BAE6FD; margin-bottom: 10px; font-size: 13.5px; font-weight: 700; gap: 8px; }
+    .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: #94A3B8; margin-right: 7px; }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2); }
+
+    .wear-box { background: var(--surface); border: 1px solid #BAE6FD; border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+    .wear-title { font-size: 13.5px; font-weight: 800; color: var(--primary-deep); margin-bottom: 8px; }
+    .wear-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .wear-btn {
+      padding: 10px 6px; border-radius: 10px; border: 2px solid #DCE8F5; background: #F8FAFC;
+      color: #334155; font-size: 13px; font-weight: 800; cursor: pointer; text-align: center;
+    }
+    .wear-btn.active { border-color: var(--primary); background: #EFF7FD; color: var(--primary-deep); }
+    .wear-warn { font-size: 12px; color: #B45309; background: #FFFBEB; border-radius: 8px; padding: 6px 10px; margin-top: 8px; font-weight: 700; }
+
+    .https-jump-banner { display: none; border-radius: 14px; margin-bottom: 10px; font-size: 13px; text-align: center; padding: 10px; background: #FEF2F2; border: 2px solid var(--danger); color: #991B1B; }
+    .https-jump-banner a { display: block; margin-top: 6px; background: var(--danger); color: #fff; text-decoration: none; font-weight: 800; padding: 8px; border-radius: 8px; }
+
+    .btn-elderly-giant {
+      flex: 1; min-height: 250px; width: 100%; border-radius: 22px; border: 3px solid var(--accent);
+      background: linear-gradient(180deg, #FFFFFF 0%, #FFF7ED 100%); color: var(--accent-strong);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; cursor: pointer;
+    }
+    .btn-elderly-giant.running { border-color: var(--ok); background: linear-gradient(180deg, #ECFDF5 0%, #D1FAE5 100%); color: #065F46; }
+    .giant-icon { font-size: 48px; margin-bottom: 8px; }
+    .giant-title { font-size: 24px; font-weight: 900; margin-bottom: 8px; }
+    .giant-sub { font-size: 14.5px; font-weight: 600; color: #475569; line-height: 1.5; max-width: 310px; }
+    .giant-metrics { margin-top: 14px; font-size: 14.5px; font-weight: 800; color: var(--primary-deep); background: rgba(255,255,255,0.92); padding: 8px 14px; border-radius: 999px; border: 1px solid #BAE6FD; }
+
+    details { margin-top: 12px; background: var(--surface); border: 1px solid #DCE8F5; border-radius: 14px; padding: 10px 14px; font-size: 12.5px; }
+    summary { font-weight: 700; color: var(--primary-deep); cursor: pointer; }
+    .debug-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .btn-small { padding: 9px; border-radius: 8px; border: 1px solid #BAE6FD; background: #EFF7FD; color: var(--primary-deep); font-weight: 700; font-size: 12.5px; }
+    #sensorDebug { margin-top: 8px; padding: 8px 10px; background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 8px; font-size: 11.5px; color: #78350F; font-weight: 700; line-height: 1.55; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="status-bar">
+    <div><span id="connDot" class="dot"></span><span id="connText">正在連線局域網電腦…</span></div>
+    <span style="color:var(--primary); font-size:12px;" id="wakeStatus">局域網直連</span>
+  </div>
+
+  <div class="wear-box">
+    <div class="wear-title">步驟 1：選擇手機佩戴位置（褲袋 / 腰包）</div>
+    <div class="wear-grid">
+      <button class="wear-btn" data-wear="pocket_left">左褲袋<br><span style="font-size:11px;font-weight:600;">(左腰包)</span></button>
+      <button class="wear-btn active" data-wear="waist_center">腰部正中<br><span style="font-size:11px;font-weight:600;">(自動·推薦)</span></button>
+      <button class="wear-btn" data-wear="pocket_right">右褲袋<br><span style="font-size:11px;font-weight:600;">(右腰包)</span></button>
+    </div>
+    <div class="wear-warn">⚠ 請將手機貼身放入褲袋或腰包固定，切勿手持。</div>
+  </div>
+
+  <div id="httpsBanner" class="https-jump-banner">
+    <b>⚠️ 當前為 HTTP 8080 模式，iOS 會禁用傳感器</b>
+    <a id="httpsJumpLink" href="#">👉 點此切換至 HTTPS 8443</a>
+  </div>
+
+  <button id="btnStart" class="btn-elderly-giant">
+    <span class="giant-icon" id="giantIcon">👆</span>
+    <span class="giant-title" id="giantTitle">步驟 2：點此開始同步</span>
+    <span class="giant-sub" id="giantSub">點擊啟動後，請放入所選腰包或褲袋中開始走動</span>
+    <div class="giant-metrics" id="giantMetrics">步頻: 0 · R1/R2: -- · 扭轉: 0%</div>
+  </button>
+
+  <details>
+    <summary>詳細調試與本地錄製</summary>
+    <div id="sensorDebug">📊 等待啟動…</div>
+    <div class="debug-btns">
+      <button id="btnTapStep" class="btn-small">手動模擬邁步</button>
+      <button id="btnLocalRec" class="btn-small">● 手機本地錄製</button>
+      <button id="btnLocalExport" class="btn-small" style="grid-column: span 2;" disabled>下載手機端 IMU CSV</button>
+    </div>
+    <div id="statusLog" style="margin-top:8px; color:#475569;">等待啟動…</div>
+  </details>
+
+  <script>
+    const connDotEl = document.getElementById('connDot');
+    const connTextEl = document.getElementById('connText');
+    const wakeStatusEl = document.getElementById('wakeStatus');
+    const btnStart = document.getElementById('btnStart');
+    const giantIcon = document.getElementById('giantIcon');
+    const giantTitle = document.getElementById('giantTitle');
+    const giantSub = document.getElementById('giantSub');
+    const giantMetrics = document.getElementById('giantMetrics');
+    const logEl = document.getElementById('statusLog');
+    const debugEl = document.getElementById('sensorDebug');
+    const btnLocalRec = document.getElementById('btnLocalRec');
+    const btnLocalExport = document.getElementById('btnLocalExport');
+    const btnTapStep = document.getElementById('btnTapStep');
+
+    let wearPos = 'waist_center';
+    document.querySelectorAll('.wear-btn').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.wear-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        wearPos = btn.dataset.wear;
+      };
+    });
+
+    if (!window.isSecureContext && location.protocol === 'http:') {
+      const banner = document.getElementById('httpsBanner');
+      const jumpLink = document.getElementById('httpsJumpLink');
+      banner.style.display = 'block';
+      jumpLink.href = `https://${location.hostname}:8443${location.pathname}${location.search}`;
+    }
+
+    const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws = null;
+    function connectWs() {
+      try {
+        ws = new WebSocket(`${wsProto}//${location.host}`);
+        ws.onopen = () => { connDotEl.className = 'dot ok'; connTextEl.textContent = '已連線電腦 (WSS)'; };
+        ws.onclose = () => { connDotEl.className = 'dot'; connTextEl.textContent = 'WS 斷開，走 HTTP 並重連…'; setTimeout(connectWs, 3000); };
+      } catch {}
+    }
+    connectWs();
+
+    class Biquad {
+      constructor(b0, b1, b2, a1, a2) {
+        this.b0 = b0; this.b1 = b1; this.b2 = b2; this.a1 = a1; this.a2 = a2;
+        this.x1 = 0; this.x2 = 0; this.y1 = 0; this.y2 = 0;
+      }
+      process(x) {
+        const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
+        this.x2 = this.x1; this.x1 = x; this.y2 = this.y1; this.y1 = y;
+        return y;
+      }
+    }
+    function makeLowPass(fc, fs) {
+      const w = (2 * Math.PI * Math.min(fc, fs * 0.42)) / fs;
+      const c = Math.cos(w), s = Math.sin(w), alpha = s / Math.SQRT2, a0 = 1 + alpha;
+      return new Biquad((1 - c) / (2 * a0), (1 - c) / a0, (1 - c) / (2 * a0), (-2 * c) / a0, (1 - alpha) / a0);
+    }
+    function makeHighPass(fc, fs) {
+      const w = (2 * Math.PI * Math.min(fc, fs * 0.42)) / fs;
+      const c = Math.cos(w), s = Math.sin(w), alpha = s / Math.SQRT2, a0 = 1 + alpha;
+      return new Biquad((1 + c) / (2 * a0), -(1 + c) / a0, (1 + c) / (2 * a0), (-2 * c) / a0, (1 - alpha) / a0);
+    }
+
+    let filtersReady = false, measuredFs = 55, fsCalibTimes = [];
+    let gaitHP = null, gaitLP = null, tremorHP = null, tremorLP = null;
+    let yawLP = null, rollLP = null;
+
+    function initFilters(fs) {
+      measuredFs = Math.max(20, Math.min(120, fs));
+      gaitHP = makeHighPass(0.5, measuredFs);
+      gaitLP = makeLowPass(3.2, measuredFs);
+      tremorHP = makeHighPass(3.5, measuredFs);
+      tremorLP = makeLowPass(12.0, measuredFs);
+      yawLP = makeLowPass(3.0, measuredFs);
+      rollLP = makeLowPass(3.0, measuredFs);
+      filtersReady = true;
+    }
+
+    const gaitWin = [], tremorSqWin = [], yawWin = [], rollWin = [];
+    let prevGait1 = 0, prevGait2 = 0, recentValley = 0;
+    let stepIntervals = [], lastPeakMs = 0;
+    let lastAutoCorrCheckMs = 0, isPeriodicWalking = false;
+    let r1Score = 0, r2Score = 0, r1r2Ratio = 1.0;
+    let acfCadenceSpm = 0;
+    let twistAsymPct = 0, gyroRollRms = 0, gyroYawPeak = 0;
+
+    let latestTremor = 0, latestGyroYaw = 0, packetCount = 0;
+    let sensorActive = false, sensorListenerAttached = false, timerId = null;
+    let batchSamples = [], localRecording = false, localStartMs = 0, localImuLog = [];
+    let lastDebugMs = 0;
+
+    function medianArr(arr) {
+      if (!arr.length) return 0;
+      const s = [...arr].sort((a, b) => a - b);
+      const m = Math.floor(s.length / 2);
+      return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+    }
+
+    function analyzeWalkingAndTwist() {
+      const minLen = Math.floor(measuredFs * 2.0);
+      if (gaitWin.length < minLen) {
+        isPeriodicWalking = false;
+        acfCadenceSpm = 0;
+        r1r2Ratio = 1.0;
+        twistAsymPct = 0;
+        return;
+      }
+      const n = gaitWin.length;
+      const mean = gaitWin.reduce((a, b) => a + b, 0) / n;
+      let energy = 0;
+      for (let i = 0; i < n; i++) energy += (gaitWin[i] - mean) ** 2;
+      const rms = Math.sqrt(energy / n);
+
+      if (rms < 0.25 || energy < 1e-5) {
+        isPeriodicWalking = false;
+        acfCadenceSpm = 0;
+        r1r2Ratio = 1.0;
+        twistAsymPct = 0;
+        return;
+      }
+
+      const acf = (lag) => {
+        let num = 0, da = 0, db = 0;
+        for (let i = 0; i < n - lag; i++) {
+          const a = gaitWin[i] - mean;
+          const b = gaitWin[i + lag] - mean;
+          num += a * b; da += a * a; db += b * b;
+        }
+        return num / (Math.sqrt(da * db) + 1e-6);
+      };
+
+      const isPocket = wearPos !== 'waist_center';
+      const minLag = Math.max(4, Math.floor(measuredFs * 0.38));
+      const maxLag = Math.min(Math.floor(n * 0.55), Math.floor(measuredFs * (isPocket ? 1.50 : 1.15)));
+      let bestR1 = 0, bestLag1 = minLag;
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        const r = acf(lag);
+        if (r > bestR1) { bestR1 = r; bestLag1 = lag; }
+      }
+
+      let bestR2 = 0;
+      const lag2Lo = Math.max(bestLag1 + 4, Math.floor(bestLag1 * 1.75));
+      const lag2Hi = Math.min(n - 6, Math.ceil(bestLag1 * 2.25));
+      for (let lag = lag2Lo; lag <= lag2Hi; lag++) {
+        const r = acf(lag);
+        if (r > bestR2) bestR2 = r;
+      }
+
+      r1Score = bestR1;
+      r2Score = bestR2;
+      isPeriodicWalking = Math.max(bestR1, bestR2) >= 0.42;
+      r1r2Ratio = bestR2 > 0.32 ? Number(Math.min(1.2, bestR1 / bestR2).toFixed(2)) : 1.0;
+
+      // 單側褲袋一個主週期往往是「同側步幅(2步)」，自動換算為步頻
+      if (isPeriodicWalking && bestLag1 > 0) {
+        const periodSec = bestLag1 / measuredFs;
+        let spm = Math.round(60 / periodSec);
+        if (isPocket && spm < 68) spm *= 2;
+        acfCadenceSpm = spm >= 40 && spm <= 165 ? spm : 0;
+      } else {
+        acfCadenceSpm = 0;
+      }
+
+      if (yawWin.length >= 20) {
+        let posMax = 0, negMax = 0;
+        for (const v of yawWin) {
+          if (v > posMax) posMax = v;
+          if (v < negMax) negMax = v;
+        }
+        const absNeg = Math.abs(negMax);
+        const maxY = Math.max(posMax, absNeg);
+        gyroYawPeak = Number(maxY.toFixed(1));
+        twistAsymPct = maxY > 10 ? Number(Math.min(80, (Math.abs(posMax - absNeg) / maxY) * 100).toFixed(1)) : 0;
+      }
+      if (rollWin.length >= 20) {
+        gyroRollRms = Number(Math.sqrt(rollWin.reduce((a, b) => a + b * b, 0) / rollWin.length).toFixed(1));
+      }
+    }
+
+    function computeImuMetrics(now) {
+      if (lastPeakMs > 0 && now - lastPeakMs > 2800) stepIntervals = [];
+      if (sensorActive && !isPeriodicWalking) {
+        return { cadenceSpm: 0, imuSiPct: 0 };
+      }
+
+      let cadenceSpm = acfCadenceSpm;
+      let imuSiPct = 0;
+
+      if (stepIntervals.length >= 2) {
+        const spread = Math.max(...stepIntervals) - Math.min(...stepIntervals);
+        if (spread <= 680) {
+          const medIbi = medianArr(stepIntervals);
+          if (medIbi > 0) {
+            let peakSpm = Math.round(60000 / medIbi);
+            if (wearPos !== 'waist_center' && peakSpm < 68) peakSpm *= 2;
+            cadenceSpm = peakSpm;
+          }
+          if (stepIntervals.length >= 4) {
+            const odd = [], even = [];
+            stepIntervals.forEach((v, idx) => (idx % 2 === 0 ? even.push(v) : odd.push(v)));
+            const mOdd = medianArr(odd), mEven = medianArr(even);
+            imuSiPct = Number(Math.min(45, (Math.abs(mOdd - mEven) / (0.5 * (mOdd + mEven))) * 100).toFixed(1));
+          }
+        }
+      }
+      return { cadenceSpm, imuSiPct };
+    }
+
+    function recordStepAt(now) {
+      if (lastPeakMs > 0) {
+        const ibi = now - lastPeakMs;
+        if (ibi >= 360 && ibi <= 1650) {
+          stepIntervals.push(ibi);
+          if (stepIntervals.length > 8) stepIntervals.shift();
+        }
+      }
+      lastPeakMs = now;
+    }
+
+    function detectStepFiltered(mag, gx, gy, gz, now) {
+      if (!filtersReady) {
+        fsCalibTimes.push(now);
+        if (fsCalibTimes.length >= 16) {
+          const dtAvg = (fsCalibTimes.at(-1) - fsCalibTimes[0]) / (fsCalibTimes.length - 1);
+          initFilters(dtAvg > 0 ? 1000 / dtAvg : 55);
+        }
+        return 0;
+      }
+
+      const gVal = gaitLP.process(gaitHP.process(mag));
+      const tVal = tremorLP.process(tremorHP.process(mag));
+      const yVal = yawLP.process(gz || gy || 0);
+      const rVal = rollLP.process(gy || gx || 0);
+
+      const maxGaitLen = Math.round(measuredFs * 3.5);
+      const maxTremorLen = Math.round(measuredFs * 1.5);
+
+      gaitWin.push(gVal); if (gaitWin.length > maxGaitLen) gaitWin.shift();
+      yawWin.push(yVal);  if (yawWin.length > maxGaitLen) yawWin.shift();
+      rollWin.push(rVal); if (rollWin.length > maxGaitLen) rollWin.shift();
+      tremorSqWin.push(tVal * tVal); if (tremorSqWin.length > maxTremorLen) tremorSqWin.shift();
+      latestTremor = Math.sqrt(tremorSqWin.reduce((a, b) => a + b, 0) / tremorSqWin.length);
+
+      if (now - lastAutoCorrCheckMs >= 450) {
+        lastAutoCorrCheckMs = now;
+        analyzeWalkingAndTwist();
+      }
+
+      if (gVal < recentValley) recentValley = gVal;
+      let isPeak = 0;
+      if (gaitWin.length >= 20) {
+        const meanG = gaitWin.reduce((a, b) => a + b, 0) / gaitWin.length;
+        const sdG = Math.sqrt(gaitWin.reduce((a, b) => a + (b - meanG) ** 2, 0) / gaitWin.length);
+        const thresh = Math.max(0.45, sdG * 0.9);
+        const peakToPeak = prevGait1 - recentValley;
+
+        if (prevGait1 > prevGait2 && prevGait1 >= gVal && prevGait1 > thresh && peakToPeak >= 0.65) {
+          if (lastPeakMs === 0 || now - lastPeakMs > 360) {
+            recordStepAt(now);
+            recentValley = gVal;
+            isPeak = 1;
+          }
+        }
+      }
+      prevGait2 = prevGait1;
+      prevGait1 = gVal;
+      return isPeak;
+    }
+
+    function speakPhone(text) {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-HK'; u.rate = 0.95;
+      window.speechSynthesis.speak(u);
+    }
+
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try { await navigator.wakeLock.request('screen'); wakeStatusEl.textContent = '常亮鎖定'; } catch {}
+      }
+    }
+
+    btnTapStep.onclick = () => {
+      if (!timerId) { btnStart.click(); return; }
+      const now = performance.now();
+      sensorActive = false;
+      recordStepAt(now);
+      const s = { tMs: Math.round(now), ax: 0, ay: 9.8, az: 4.8, mag: 10.91, gx: 2, gy: 15, gz: 1, isPeak: 1 };
+      batchSamples.push(s);
+      if (localRecording) localImuLog.push({ relMs: Math.round(now - localStartMs), ...s });
+    };
+
+    btnStart.onclick = async () => {
+      if (timerId) { btnTapStep.onclick(); return; }
+      btnStart.classList.add('running');
+      giantIcon.textContent = '✅';
+      giantTitle.textContent = '正在同步步態與扭轉';
+      giantSub.textContent = '請將手機放好在所選的腰包或褲袋中，開始走動';
+
+      let permState = 'non-ios';
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        try { permState = await DeviceMotionEvent.requestPermission(); } catch (err) { permState = 'error:' + err.message; }
+      }
+      if (permState === 'denied' || permState.startsWith('error')) {
+        debugEl.textContent = '❌ 權限被拒：' + permState;
+      }
+
+      if (!sensorListenerAttached) {
+        sensorListenerAttached = true;
+        window.addEventListener('devicemotion', (e) => {
+          const acc = e.accelerationIncludingGravity || e.acceleration;
+          if (!acc || acc.x === null) return;
+          sensorActive = true;
+          const ax = Number((acc.x || 0).toFixed(3));
+          const ay = Number((acc.y || 0).toFixed(3));
+          const az = Number((acc.z || 0).toFixed(3));
+          const mag = Number(Math.hypot(ax, ay, az).toFixed(3));
+          const rot = e.rotationRate || {};
+          const gx = Number((rot.beta || 0).toFixed(2));
+          const gy = Number((rot.gamma || 0).toFixed(2));
+          const gz = Number((rot.alpha || 0).toFixed(2));
+          latestGyroYaw = Math.max(Math.abs(gy), Math.abs(gz));
+
+          const now = performance.now();
+          const isPeak = detectStepFiltered(mag, gx, gy, gz, now);
+
+          if (now - lastDebugMs > 350) {
+            lastDebugMs = now;
+            const { cadenceSpm, imuSiPct } = computeImuMetrics(now);
+            debugEl.textContent =
+              `✔ ${measuredFs.toFixed(0)}Hz [${wearPos}] | R1=${r1Score.toFixed(2)} R2=${r2Score.toFixed(2)} (R1/R2=${r1r2Ratio}) | ` +
+              `步頻=${cadenceSpm} | SI=${imuSiPct}% | 扭轉=${twistAsymPct}% | RollRMS=${gyroRollRms}`;
+          }
+
+          const sample = { tMs: Math.round(now), ax, ay, az, mag, gx, gy, gz, isPeak };
+          batchSamples.push(sample);
+          if (localRecording) localImuLog.push({ relMs: Math.round(now - localStartMs), ...sample });
+        });
+      }
+
+      try { await requestWakeLock(); } catch {}
+      speakPhone('已經啟動，請將手機放入腰包或者褲袋開始行路');
+
+      timerId = setInterval(() => {
+        packetCount++;
+        const now = performance.now();
+        const currentBatch = batchSamples;
+        batchSamples = [];
+
+        const { cadenceSpm, imuSiPct } = computeImuMetrics(now);
+        const payloadStr = JSON.stringify({
+          seq: packetCount,
+          wearPos,
+          cadenceSpm,
+          imuSiPct,
+          r1r2Ratio,
+          twistAsymPct,
+          gyroRollRms,
+          gyroYawPeak,
+          tremorRms: Number(latestTremor.toFixed(3)),
+          gyroYawDegS: Number(latestGyroYaw.toFixed(1)),
+          sensorMode: sensorActive ? '手機 6 軸硬件傳感器' : '觸屏節拍模式',
+          samples: currentBatch,
+          ts: Date.now()
+        });
+
+        giantMetrics.textContent = `步頻: ${cadenceSpm} · R1/R2: ${r1r2Ratio} · 扭轉: ${twistAsymPct}%`;
+
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(payloadStr);
+          logEl.textContent = `WS 已同步 #${packetCount} · ${isPeriodicWalking ? '步行鎖定' : '待機防抖'}`;
+        } else if (!location.hostname.endsWith('github.io')) {
+          fetch('/api/imu-push', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payloadStr
+          }).then(() => {
+            connDotEl.className = 'dot ok'; connTextEl.textContent = 'HTTP POST 已同步';
+          }).catch(() => {});
+        }
+      }, 250);
+    };
+
+    btnLocalRec.onclick = () => {
+      if (!localRecording) {
+        localRecording = true; localStartMs = performance.now(); localImuLog = [];
+        btnLocalRec.textContent = '■ 停止本地錄製'; btnLocalExport.disabled = true;
+      } else {
+        localRecording = false; btnLocalRec.textContent = '● 手機本地錄製';
+        btnLocalExport.disabled = localImuLog.length === 0;
+      }
+    };
+
+    btnLocalExport.onclick = () => {
+      if (!localImuLog.length) return;
+      const headers = ['relMs', 'tMs', 'ax', 'ay', 'az', 'mag', 'gx', 'gy', 'gz', 'isPeak'];
+      const lines = [headers.join(','), ...localImuLog.map((r) => headers.map((k) => r[k]).join(','))];
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = `手機IMU_${wearPos}_${Date.now()}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    };
+  </script>
+</body>
+</html>
